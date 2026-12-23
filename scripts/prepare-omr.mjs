@@ -1,9 +1,9 @@
 import { createHash } from "node:crypto";
-import { execFile } from "node:child_process";
 import { createWriteStream } from "node:fs";
 import {
   copyFile,
   mkdir,
+  open,
   readdir,
   readFile,
   rm,
@@ -12,11 +12,11 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { Writable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
-import { promisify } from "node:util";
+import { createInflateRaw } from "node:zlib";
 
-const execFileAsync = promisify(execFile);
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const publicDir = path.join(root, "public");
 const modelsDir = path.join(publicDir, "models");
@@ -111,39 +111,116 @@ async function download(url, dest) {
   await pipeline(response.body, createWriteStream(dest));
 }
 
+async function readExact(handle, buffer, position) {
+  let read = 0;
+  while (read < buffer.length) {
+    const { bytesRead } = await handle.read(
+      buffer,
+      read,
+      buffer.length - read,
+      position + read,
+    );
+    if (bytesRead === 0) {
+      throw new Error("Unexpected end of zip");
+    }
+    read += bytesRead;
+  }
+}
+
+function inflateRawBuffer(compressed) {
+  return new Promise((resolve, reject) => {
+    const inflate = createInflateRaw();
+    const chunks = [];
+    const output = new Writable({
+      write(chunk, _encoding, callback) {
+        chunks.push(chunk);
+        callback();
+      },
+    });
+    inflate.on("error", reject);
+    output.on("error", reject);
+    inflate.on("end", () => {
+      resolve({
+        data: Buffer.concat(chunks),
+        consumed: inflate.bytesWritten,
+      });
+    });
+    inflate.pipe(output);
+    inflate.end(compressed);
+  });
+}
+
 async function unzipOnnx(zipPath, filename, destDir) {
   await mkdir(destDir, { recursive: true });
+  const handle = await open(zipPath, "r");
+  let extracted = null;
   try {
-    await execFileAsync("tar", ["-xf", zipPath, "-C", destDir]);
-  } catch {
-    await execFileAsync("powershell", [
-      "-NoProfile",
-      "-Command",
-      `Expand-Archive -LiteralPath '${zipPath.replaceAll("'", "''")}' -DestinationPath '${destDir.replaceAll("'", "''")}' -Force`,
-    ]);
-  }
-
-  const direct = path.join(destDir, filename);
-  if (await exists(direct)) {
-    return direct;
-  }
-
-  const matches = [];
-  async function walk(dir) {
-    for (const entry of await readdir(dir, { withFileTypes: true })) {
-      const full = path.join(dir, entry.name);
-      if (entry.isDirectory()) {
-        await walk(full);
-      } else if (entry.name === filename) {
-        matches.push(full);
+    const { size } = await handle.stat();
+    let offset = 0;
+    while (offset + 30 <= size) {
+      const header = Buffer.alloc(30);
+      await readExact(handle, header, offset);
+      if (header.readUInt32LE(0) !== 0x04034b50) {
+        break;
       }
+      const flags = header.readUInt16LE(6);
+      const method = header.readUInt16LE(8);
+      const compressedSize = header.readUInt32LE(18);
+      const nameLength = header.readUInt16LE(26);
+      const extraLength = header.readUInt16LE(28);
+      const nameBuffer = Buffer.alloc(nameLength);
+      await readExact(handle, nameBuffer, offset + 30);
+      const name = nameBuffer.toString("utf8").replaceAll("\\", "/");
+      const dataOffset = offset + 30 + nameLength + extraLength;
+      if (!name || name.endsWith("/")) {
+        offset = dataOffset;
+        continue;
+      }
+
+      const descriptor = (flags & 0x08) !== 0 && compressedSize === 0;
+      let payload;
+      let consumed;
+      if (method === 0) {
+        if (descriptor) {
+          throw new Error(`Stored zip entry ${name} is missing its size`);
+        }
+        payload = Buffer.alloc(compressedSize);
+        await readExact(handle, payload, dataOffset);
+        consumed = compressedSize;
+      } else if (method === 8) {
+        const available = descriptor ? size - dataOffset : compressedSize;
+        const compressed = Buffer.alloc(available);
+        await readExact(handle, compressed, dataOffset);
+        const inflated = await inflateRawBuffer(compressed);
+        payload = inflated.data;
+        consumed = descriptor ? inflated.consumed : compressedSize;
+      } else {
+        throw new Error(`Unsupported zip method ${method} for ${name}`);
+      }
+
+      const entryName = path.basename(name);
+      if (entryName === filename) {
+        const outPath = path.join(destDir, entryName);
+        await writeFile(outPath, payload);
+        extracted = outPath;
+      }
+
+      let next = dataOffset + consumed;
+      if ((flags & 0x08) !== 0) {
+        const marker = Buffer.alloc(4);
+        await readExact(handle, marker, next);
+        next += marker.readUInt32LE(0) === 0x08074b50 ? 16 : 12;
+      }
+      offset = next;
     }
+  } finally {
+    await handle.close();
   }
-  await walk(destDir);
-  if (matches.length === 0) {
+
+  if (!extracted) {
     throw new Error(`Could not find ${filename} inside ${zipPath}`);
   }
-  return matches[0];
+  return extracted;
 }
 
 async function copyDirFiles(from, to, predicate) {
