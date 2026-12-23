@@ -1,0 +1,8 @@
+{
+  "pyodide": "/ungrave/pyodide/",
+  "pymupdf": "/ungrave/wheels/pymupdf-1.28.2-cp313-abi3-pyemscripten_2025_0_wasm32.whl",
+  "wheels": [
+    "/ungrave/wheels/fonttools-4.69.1-py3-none-any.whl",
+    "/ungrave/wheels/ungrave-0.9.0-py3-none-any.whl"
+  ]
+}
