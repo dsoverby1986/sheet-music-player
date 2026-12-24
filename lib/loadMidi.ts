@@ -1,4 +1,5 @@
 import { Midi } from "@tonejs/midi";
+import { extractMidiPedals } from "./extractPedals";
 import type { LoadedScore, MeterPoint, ScoreNote, TempoPoint } from "./types";
 
 export async function loadMidiFile(file: File): Promise<LoadedScore> {
@@ -41,5 +42,6 @@ export async function loadMidiFile(file: File): Promise<LoadedScore> {
     duration: midi.duration,
     tempoMap: tempoMap.length > 0 ? tempoMap : undefined,
     meters: meters.length > 0 ? meters : undefined,
+    pedals: extractMidiPedals(midi.tracks),
   };
 }

@@ -33,6 +33,16 @@ export type ScoreStaff = {
   label: string;
 };
 
+export type PedalKind = "soft" | "sostenuto" | "sustain";
+
+export type PedalEvent = {
+  kind: PedalKind;
+  time: number;
+  amount: number;
+};
+
+export type PedalAmounts = Record<PedalKind, number>;
+
 export type LoadedScore = {
   kind: ScoreKind;
   title: string;
@@ -46,7 +56,59 @@ export type LoadedScore = {
   vocalParts?: string[];
   meters?: MeterPoint[];
   staves?: ScoreStaff[];
+  pedals?: PedalEvent[];
 };
+
+export const PEDAL_KINDS: PedalKind[] = ["soft", "sostenuto", "sustain"];
+
+export const PEDAL_LABELS: Record<PedalKind, string> = {
+  soft: "Soft",
+  sostenuto: "Sostenuto",
+  sustain: "Sustain",
+};
+
+export function emptyPedalAmounts(): PedalAmounts {
+  return { soft: 0, sostenuto: 0, sustain: 0 };
+}
+
+export function clampPedalAmount(value: number): number {
+  if (!Number.isFinite(value)) {
+    return 0;
+  }
+  return Math.min(Math.max(value, 0), 1);
+}
+
+export function pedalsAt(
+  events: PedalEvent[] | undefined,
+  time: number,
+): PedalAmounts {
+  const amounts = emptyPedalAmounts();
+  if (!events || events.length === 0) {
+    return amounts;
+  }
+
+  for (const event of events) {
+    if (event.time <= time + TIME_EPSILON) {
+      amounts[event.kind] = clampPedalAmount(event.amount);
+    } else {
+      break;
+    }
+  }
+  return amounts;
+}
+
+export function pedalIsDown(amount: number): boolean {
+  return amount >= 0.5;
+}
+
+export function activePedalLabels(
+  amounts: PedalAmounts,
+  kinds: PedalKind[],
+): string[] {
+  return kinds
+    .filter((kind) => pedalIsDown(amounts[kind]))
+    .map((kind) => PEDAL_LABELS[kind]);
+}
 
 export function midiToFrequency(midi: number): number {
   return 440 * 2 ** ((midi - 69) / 12);

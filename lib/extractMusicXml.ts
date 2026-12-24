@@ -1,4 +1,5 @@
 import type { Note, OpenSheetMusicDisplay } from "opensheetmusicdisplay";
+import { extractMusicXmlPedals } from "./extractPedals";
 import {
   isPianoInstrument,
   noteBelongsToInstruments,
@@ -69,6 +70,7 @@ export function extractMusicXmlScore(
   osmd: OpenSheetMusicDisplay,
   fileName: string,
   musicXml: string | Blob,
+  xmlText?: string,
 ): LoadedScore {
   const iterator = osmd.Sheet.MusicPartManager.getIterator();
   const notes: ScoreNote[] = [];
@@ -183,5 +185,6 @@ export function extractMusicXmlScore(
         : undefined,
     meters: meters.length > 0 ? meters : undefined,
     staves: collectStaves(osmd),
+    pedals: extractMusicXmlPedals(osmd, tempoMap, xmlText),
   };
 }

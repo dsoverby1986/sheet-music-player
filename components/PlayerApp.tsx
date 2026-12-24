@@ -11,6 +11,7 @@ import {
 } from "react";
 import MidiRoll from "@/components/MidiRoll";
 import PianoKeyboard from "@/components/PianoKeyboard";
+import PianoPedals from "@/components/PianoPedals";
 import ScoreView from "@/components/ScoreView";
 import { PianoAudioPlayer } from "@/lib/audioPlayer";
 import { loadMidiFile } from "@/lib/loadMidi";
@@ -21,15 +22,20 @@ import {
   getSettings,
   HIGHLIGHT_PRESETS,
   hydrateSettings,
+  PEDAL_SETUP_OPTIONS,
+  pedalsForSetup,
   staffHighlightColor,
   subscribeSettings,
   updateSettings,
 } from "@/lib/settings";
 import {
+  activePedalLabels,
+  emptyPedalAmounts,
   formatTime,
   meterAt,
   nearestSoundingTime,
   notesSoundingAt,
+  pedalsAt,
   restrikesNear,
   soundingKeysAt,
   stepEventTime,
@@ -152,6 +158,21 @@ export default function PlayerApp() {
       (key) => !restruckMidi.includes(key.midi),
     );
   }, [score, currentTime, restruckMidi]);
+
+  const visiblePedals = useMemo(
+    () => pedalsForSetup(settings.pedalSetup),
+    [settings.pedalSetup],
+  );
+
+  const pedalAmounts = useMemo(
+    () => (score ? pedalsAt(score.pedals, currentTime) : emptyPedalAmounts()),
+    [score, currentTime],
+  );
+
+  const activePedals = useMemo(
+    () => activePedalLabels(pedalAmounts, visiblePedals),
+    [pedalAmounts, visiblePedals],
+  );
 
   const clearRestrikeTimers = useCallback(() => {
     for (const timer of restrikeTimersRef.current.values()) {
@@ -715,6 +736,35 @@ export default function PlayerApp() {
             </label>
           </div>
           <div className="setting-group">
+            <h3>Pedals</h3>
+            <div className="setting">
+              <label className="setting-label" htmlFor="pedal-setup">
+                Pedal setup
+              </label>
+              <select
+                id="pedal-setup"
+                className="setting-select"
+                value={settings.pedalSetup}
+                onChange={(event) =>
+                  updateSettings({
+                    pedalSetup: event.target.value as typeof settings.pedalSetup,
+                  })
+                }
+              >
+                {PEDAL_SETUP_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <p className="hint">
+              Choose the pedals on the piano you practice with. During playback,
+              the matching pedals under the keyboard show when they should be
+              down.
+            </p>
+          </div>
+          <div className="setting-group">
             <h3>Score</h3>
             {showStaffBarColors ? null : (
               <ColorSetting
@@ -990,6 +1040,17 @@ export default function PlayerApp() {
               ? activeMidi.map((midi) => midiLabel(midi)).join("  ")
               : "None"}
           </p>
+          {visiblePedals.length > 0 ? (
+            <p className="pedal-readout">
+              {score
+                ? activePedals.length > 0
+                  ? activePedals.join("  ")
+                  : score.pedals && score.pedals.length > 0
+                    ? "Pedals up"
+                    : "No pedal markings"
+                : "Pedals"}
+            </p>
+          ) : null}
           <p className="struck-note" aria-live="polite">
             {struckMidi.map((midi) => midiLabel(midi)).join("  ")}
           </p>
@@ -1003,15 +1064,22 @@ export default function PlayerApp() {
           </button>
         </div>
         {keyboardOpen ? (
-          <PianoKeyboard
-            highlights={highlightedKeys}
-            rightHandColor={settings.rightHandColor}
-            leftHandColor={settings.leftHandColor}
-            sameHandColor={settings.sameHandColor}
-            showNoteNames={settings.showNoteNames}
-            onKeyDown={onKeyboardKeyDown}
-            onKeyUp={onKeyboardKeyUp}
-          />
+          <>
+            <PianoKeyboard
+              highlights={highlightedKeys}
+              rightHandColor={settings.rightHandColor}
+              leftHandColor={settings.leftHandColor}
+              sameHandColor={settings.sameHandColor}
+              showNoteNames={settings.showNoteNames}
+              onKeyDown={onKeyboardKeyDown}
+              onKeyUp={onKeyboardKeyUp}
+            />
+            <PianoPedals
+              kinds={visiblePedals}
+              amounts={pedalAmounts}
+              splitMiddle={settings.pedalSetup === "two"}
+            />
+          </>
         ) : null}
       </section>
     </div>

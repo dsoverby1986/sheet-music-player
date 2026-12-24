@@ -17,7 +17,7 @@ const serif = Fraunces({
 export const metadata: Metadata = {
   title: "Sheet Music Player",
   description:
-    "Load MusicXML, MIDI, or a PDF of printed sheet music, play it back, and watch the piano keys that are sounding.",
+    "Load MusicXML, MIDI, or a PDF of printed sheet music, play it back, and watch the piano keys and pedals that are sounding.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { extractMusicXmlScore } from "@/lib/extractMusicXml";
+import { readMusicXmlText } from "@/lib/readMusicXml";
 import { staffHighlightColor } from "@/lib/settings";
 import { secondsFromWhole, type LoadedScore } from "@/lib/types";
 
@@ -88,7 +89,8 @@ export default function ScoreView({
           return;
         }
         osmd.render();
-        const score = extractMusicXmlScore(osmd, fileName, musicXml);
+        const xmlText = await readMusicXmlText(musicXml);
+        const score = extractMusicXmlScore(osmd, fileName, musicXml, xmlText);
         scoreRef.current = score;
         applyPlaybackHighlight(osmd, score, 0, highlightRef.current);
         onReady(score);

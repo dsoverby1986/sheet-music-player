@@ -13,6 +13,8 @@ export const DEFAULT_STAFF_HIGHLIGHT_COLORS = [
   "#b39ddb",
 ];
 
+export type PedalSetup = "none" | "sustain" | "two" | "three";
+
 export type PlayerSettings = {
   rightHandColor: string;
   leftHandColor: string;
@@ -23,6 +25,7 @@ export type PlayerSettings = {
   volume: number;
   countIn: boolean;
   showNoteNames: boolean;
+  pedalSetup: PedalSetup;
 };
 
 export const DEFAULT_SETTINGS: PlayerSettings = {
@@ -35,7 +38,32 @@ export const DEFAULT_SETTINGS: PlayerSettings = {
   volume: DEFAULT_VOLUME,
   countIn: false,
   showNoteNames: true,
+  pedalSetup: "three",
 };
+
+export const PEDAL_SETUP_OPTIONS: { value: PedalSetup; label: string }[] = [
+  { value: "none", label: "No pedals" },
+  { value: "sustain", label: "Sustain pedal only" },
+  { value: "two", label: "Soft and sustain" },
+  { value: "three", label: "Soft, sostenuto, and sustain" },
+];
+
+export function pedalsForSetup(setup: PedalSetup): Array<"soft" | "sostenuto" | "sustain"> {
+  if (setup === "none") {
+    return [];
+  }
+  if (setup === "sustain") {
+    return ["sustain"];
+  }
+  if (setup === "two") {
+    return ["soft", "sustain"];
+  }
+  return ["soft", "sostenuto", "sustain"];
+}
+
+const PEDAL_SETUPS = new Set<PedalSetup>(
+  PEDAL_SETUP_OPTIONS.map((option) => option.value),
+);
 
 export const HIGHLIGHT_PRESETS = [
   { name: "Gold", value: "#e2b657" },
@@ -58,6 +86,12 @@ function clampVolume(value: unknown): number {
     return DEFAULT_VOLUME;
   }
   return Math.min(Math.max(value, 0), 1);
+}
+
+function parsePedalSetup(value: unknown): PedalSetup {
+  return typeof value === "string" && PEDAL_SETUPS.has(value as PedalSetup)
+    ? (value as PedalSetup)
+    : DEFAULT_SETTINGS.pedalSetup;
 }
 
 function parseStaffColors(value: unknown): string[] {
@@ -133,6 +167,7 @@ export function hydrateSettings() {
           parsed.showNoteNames === undefined
             ? true
             : Boolean(parsed.showNoteNames),
+        pedalSetup: parsePedalSetup(parsed.pedalSetup),
       };
       emit();
       return;
@@ -181,6 +216,9 @@ export function updateSettings(patch: Partial<PlayerSettings>) {
   }
   if (patch.volume !== undefined) {
     next.volume = clampVolume(patch.volume);
+  }
+  if (patch.pedalSetup !== undefined) {
+    next.pedalSetup = parsePedalSetup(patch.pedalSetup);
   }
   currentSettings = next;
   persist();
