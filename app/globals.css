@@ -607,6 +607,12 @@ button:disabled {
   border-color: var(--ink);
 }
 
+.practice-sheet-actions {
+  display: flex;
+  gap: 0.45rem;
+  align-items: center;
+}
+
 .practice-sheet-header {
   display: flex;
   justify-content: space-between;
@@ -917,48 +923,103 @@ button:disabled {
 }
 
 @media (max-height: 500px) {
+  .app {
+    padding:
+      max(0.15rem, env(safe-area-inset-top))
+      max(0.3rem, env(safe-area-inset-right))
+      0
+      max(0.3rem, env(safe-area-inset-left));
+  }
+
   .toolbar {
-    min-height: 2.15rem;
+    min-height: 1.85rem;
+    gap: 0.35rem;
+  }
+
+  .toolbar .file-button {
+    display: none;
+  }
+
+  .menu-toggle,
+  .file-button,
+  .toolbar button,
+  .transport button,
+  .keys-header button,
+  .practice-sheet button,
+  .side-menu button,
+  .side-menu .file-button {
+    min-height: 2rem;
+    padding: 0.22rem 0.62rem;
   }
 
   .transport {
     grid-template-columns: auto auto auto minmax(4.5rem, 1fr) auto;
     grid-template-areas: "play steps time scrub more";
     align-items: center;
+    gap: 0.28rem 0.35rem;
+    margin-top: 0.2rem;
+    padding: 0.22rem 0.4rem;
   }
 
   .scrubber {
     min-width: 0;
+    min-height: 1.35rem;
+  }
+
+  .stage {
+    margin-top: 0.2rem;
+    padding: 0.15rem 0.28rem;
   }
 
   .keys-header {
     display: none;
   }
 
+  .keys-dock {
+    margin-top: 0.2rem;
+    padding: 0.16rem max(0.4rem, env(safe-area-inset-right))
+      max(0.16rem, env(safe-area-inset-bottom))
+      max(0.4rem, env(safe-area-inset-left));
+  }
+
   .keys-dock:not(.collapsed) {
-    padding-top: 0.28rem;
+    padding-top: 0.16rem;
+  }
+
+  .keyboard-wrap {
+    padding-bottom: 0.08rem;
   }
 
   .keyboard,
   .key.white {
-    height: 58px;
+    height: 46px;
   }
 
   .key.black {
-    height: 36px;
+    height: 28px;
   }
 
   .pedal-rack {
     padding: 0;
+    gap: 0.5rem;
+  }
+
+  .pedal {
+    min-width: 3.4rem;
+    gap: 0.08rem;
   }
 
   .pedal-stem {
-    height: 0.28rem;
+    height: 0.2rem;
   }
 
   .pedal-foot {
-    width: 1.85rem;
-    height: 0.95rem;
+    width: 1.55rem;
+    height: 0.78rem;
+  }
+
+  .pedal-name {
+    display: none;
   }
 
   .practice-sheet {

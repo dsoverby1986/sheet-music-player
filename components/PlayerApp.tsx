@@ -1143,9 +1143,12 @@ export default function PlayerApp() {
       >
         <div className="practice-sheet-header">
           <h2>Practice</h2>
-          <button type="button" onClick={() => setPracticeOpen(false)}>
-            Close
-          </button>
+          <div className="practice-sheet-actions">
+            <FullscreenButton />
+            <button type="button" onClick={() => setPracticeOpen(false)}>
+              Close
+            </button>
+          </div>
         </div>
         <div className="practice-sheet-body">
           <PracticeControls {...practiceControlProps} variant="sheet" />
@@ -1398,6 +1401,51 @@ function scoreStatus(score: LoadedScore, includeVocal: boolean): string {
     score.notes.length +
     (includeVocal && score.vocalNotes ? score.vocalNotes.length : 0);
   return `${score.title} · MusicXML · ${noteCount} notes${partLabel}`;
+}
+
+function subscribeFullscreen(onStoreChange: () => void) {
+  document.addEventListener("fullscreenchange", onStoreChange);
+  return () => document.removeEventListener("fullscreenchange", onStoreChange);
+}
+
+function getFullscreen() {
+  return Boolean(document.fullscreenElement);
+}
+
+function getFullscreenEnabled() {
+  return document.fullscreenEnabled;
+}
+
+function FullscreenButton() {
+  const fullscreen = useSyncExternalStore(
+    subscribeFullscreen,
+    getFullscreen,
+    () => false,
+  );
+  const enabled = useSyncExternalStore(
+    subscribeFullscreen,
+    getFullscreenEnabled,
+    () => false,
+  );
+
+  if (!enabled) {
+    return null;
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        if (document.fullscreenElement) {
+          void document.exitFullscreen().catch(() => {});
+          return;
+        }
+        void document.documentElement.requestFullscreen().catch(() => {});
+      }}
+    >
+      {fullscreen ? "Exit full screen" : "Full screen"}
+    </button>
+  );
 }
 
 function midiLabel(midi: number): string {

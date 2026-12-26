@@ -305,9 +305,13 @@ function applyPlaybackHighlight(
 }
 
 const FIT_PADDING = 8;
-const MIN_SCORE_ZOOM = 0.28;
+const MIN_SCORE_ZOOM = 0.16;
 const MAX_SCORE_ZOOM = 1;
 const TITLE_MIN_STAGE_HEIGHT = 240;
+
+function fitPadding(stage: HTMLElement) {
+  return stage.clientHeight < 140 ? 4 : FIT_PADDING;
+}
 
 function fitScoreZoom(
   osmd: import("opensheetmusicdisplay").OpenSheetMusicDisplay,
@@ -320,8 +324,9 @@ function fitScoreZoom(
     return;
   }
 
-  const available = stage.clientHeight - FIT_PADDING * 2;
-  if (available < 48) {
+  const padding = fitPadding(stage);
+  const available = stage.clientHeight - padding * 2;
+  if (available < 20) {
     return;
   }
 
@@ -389,26 +394,27 @@ function scrollCurrentSystemIntoView(
     return;
   }
 
+  const padding = fitPadding(stage);
   const stageBox = stage.getBoundingClientRect();
   const viewOrigin = stageBox.top + stage.clientTop;
   const systemTop = box.top - viewOrigin + stage.scrollTop;
   const systemBottom = box.bottom - viewOrigin + stage.scrollTop;
-  const viewTop = viewOrigin + FIT_PADDING;
-  const viewBottom = viewOrigin + stage.clientHeight - FIT_PADDING;
+  const viewTop = viewOrigin + padding;
+  const viewBottom = viewOrigin + stage.clientHeight - padding;
   if (box.top >= viewTop && box.bottom <= viewBottom) {
     return;
   }
 
-  if (box.height + FIT_PADDING * 2 <= stage.clientHeight) {
-    let nextTop = systemTop - FIT_PADDING;
-    if (systemBottom + FIT_PADDING > nextTop + stage.clientHeight) {
-      nextTop = systemBottom + FIT_PADDING - stage.clientHeight;
+  if (box.height + padding * 2 <= stage.clientHeight) {
+    let nextTop = systemTop - padding;
+    if (systemBottom + padding > nextTop + stage.clientHeight) {
+      nextTop = systemBottom + padding - stage.clientHeight;
     }
     setStageScrollTop(stage, Math.max(0, nextTop), follow);
     return;
   }
 
-  setStageScrollTop(stage, Math.max(0, systemTop - FIT_PADDING), follow);
+  setStageScrollTop(stage, Math.max(0, systemTop - padding), follow);
 }
 
 function setStageScrollTop(
