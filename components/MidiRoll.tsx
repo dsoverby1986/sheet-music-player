@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ScoreNote } from "@/lib/types";
 
 type MidiRollProps = {
@@ -25,6 +25,38 @@ export default function MidiRoll({
   onSeek,
 }: MidiRollProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const wrapRef = useRef<HTMLDivElement | null>(null);
+  const [size, setSize] = useState({ width: 800, height: 280 });
+
+  useEffect(() => {
+    const wrap = wrapRef.current;
+    if (!wrap) {
+      return;
+    }
+
+    const updateSize = () => {
+      const canvas = canvasRef.current;
+      const width = Math.max(wrap.clientWidth, 1);
+      const hint = wrap.querySelector(".hint");
+      const hintHeight =
+        hint instanceof HTMLElement ? hint.getBoundingClientRect().height : 0;
+      const available = wrap.clientHeight - hintHeight;
+      const height = Math.max(
+        available > 40 ? available : canvas?.clientHeight || 280,
+        120,
+      );
+      setSize((current) =>
+        current.width === width && current.height === height
+          ? current
+          : { width, height },
+      );
+    };
+
+    updateSize();
+    const observer = new ResizeObserver(updateSize);
+    observer.observe(wrap);
+    return () => observer.disconnect();
+  }, []);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -32,9 +64,8 @@ export default function MidiRoll({
       return;
     }
 
-    const parent = canvas.parentElement;
-    const width = parent?.clientWidth ?? 800;
-    const height = 280;
+    const width = size.width;
+    const height = size.height;
     const dpr = window.devicePixelRatio || 1;
     canvas.width = width * dpr;
     canvas.height = height * dpr;
@@ -81,14 +112,16 @@ export default function MidiRoll({
     leftHandColor,
     sameHandColor,
     cursorColor,
+    size.height,
+    size.width,
   ]);
 
   return (
-    <div className="midi-roll">
+    <div className="midi-roll" ref={wrapRef}>
       <p className="hint">
         MIDI files store performance events, so this piano roll stands in for
-        engraved sheet music. Click anywhere on the roll to inspect the keys at
-        that moment, then use the left and right arrow keys to step through.
+        engraved sheet music. Tap the roll to inspect the keys at that moment,
+        then step through with the arrow keys or the previous and next buttons.
       </p>
       <canvas
         ref={canvasRef}

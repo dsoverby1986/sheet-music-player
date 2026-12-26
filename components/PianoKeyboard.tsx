@@ -98,10 +98,21 @@ export default function PianoKeyboard({
 
   useEffect(() => {
     const wrap = wrapRef.current;
-    const middleC = wrap?.querySelector('[data-midi="60"]');
-    if (wrap && middleC instanceof HTMLElement) {
-      wrap.scrollLeft = Math.max(middleC.offsetLeft - wrap.clientWidth / 2, 0);
+    if (!wrap) {
+      return;
     }
+
+    const centerMiddleC = () => {
+      const middleC = wrap.querySelector('[data-midi="60"]');
+      if (middleC instanceof HTMLElement) {
+        wrap.scrollLeft = Math.max(middleC.offsetLeft - wrap.clientWidth / 2, 0);
+      }
+    };
+
+    centerMiddleC();
+    const observer = new ResizeObserver(centerMiddleC);
+    observer.observe(wrap);
+    return () => observer.disconnect();
   }, []);
 
   const keys = [];

@@ -24,6 +24,12 @@ type HighlightState = {
   staffHighlightColors: string[];
 };
 
+type FollowState = {
+  userScroll: boolean;
+  followedSystem: unknown;
+  programmaticScroll: boolean;
+};
+
 const STAFF_BAR_CLASS = "staff-playback-bar";
 
 export default function ScoreView({
@@ -47,6 +53,13 @@ export default function ScoreView({
     cursorColor,
     sameStaffHighlight,
     staffHighlightColors,
+  });
+  const fittingRef = useRef(false);
+  const titleDrawnRef = useRef(true);
+  const followRef = useRef<FollowState>({
+    userScroll: false,
+    followedSystem: null,
+    programmaticScroll: false,
   });
 
   useEffect(() => {
@@ -84,15 +97,26 @@ export default function ScoreView({
           followCursor: false,
         });
         osmdRef.current = osmd;
+        titleDrawnRef.current = true;
+        followRef.current.userScroll = false;
+        followRef.current.followedSystem = null;
         await osmd.load(musicXml, fileName);
         if (cancelled) {
           return;
         }
         osmd.render();
+        fitScoreZoom(osmd, container, fittingRef, titleDrawnRef);
         const xmlText = await readMusicXmlText(musicXml);
         const score = extractMusicXmlScore(osmd, fileName, musicXml, xmlText);
         scoreRef.current = score;
-        applyPlaybackHighlight(osmd, score, 0, highlightRef.current);
+        applyPlaybackHighlight(
+          osmd,
+          score,
+          0,
+          highlightRef.current,
+          container,
+          followRef.current,
+        );
         onReady(score);
       } catch (error) {
         const message =
@@ -115,11 +139,18 @@ export default function ScoreView({
       return;
     }
 
-    applyPlaybackHighlight(osmd, score, currentTime, {
-      cursorColor,
-      sameStaffHighlight,
-      staffHighlightColors,
-    });
+    applyPlaybackHighlight(
+      osmd,
+      score,
+      currentTime,
+      {
+        cursorColor,
+        sameStaffHighlight,
+        staffHighlightColors,
+      },
+      containerRef.current,
+      followRef.current,
+    );
   }, [currentTime, cursorColor, sameStaffHighlight, staffHighlightColors]);
 
   useEffect(() => {
@@ -129,17 +160,32 @@ export default function ScoreView({
     }
 
     let frame = 0;
+    const stage = container.closest(".stage");
+    let lastStageWidth = stage instanceof HTMLElement ? stage.clientWidth : 0;
+    let lastStageHeight = stage instanceof HTMLElement ? stage.clientHeight : 0;
     const reapply = () => {
       const osmd = osmdRef.current;
       const score = scoreRef.current;
-      if (!osmd || !score) {
+      if (!osmd || !score || fittingRef.current) {
         return;
       }
+      if (
+        stage instanceof HTMLElement &&
+        (stage.clientWidth !== lastStageWidth ||
+          stage.clientHeight !== lastStageHeight)
+      ) {
+        lastStageWidth = stage.clientWidth;
+        lastStageHeight = stage.clientHeight;
+        followRef.current.userScroll = false;
+      }
+      fitScoreZoom(osmd, container, fittingRef, titleDrawnRef);
       applyPlaybackHighlight(
         osmd,
         score,
         timeRef.current,
         highlightRef.current,
+        container,
+        followRef.current,
       );
     };
     const schedule = () => {
@@ -149,13 +195,38 @@ export default function ScoreView({
 
     const resizeObserver = new ResizeObserver(schedule);
     resizeObserver.observe(container);
-    const mutationObserver = new MutationObserver(schedule);
-    mutationObserver.observe(container, { childList: true });
+    if (stage) {
+      resizeObserver.observe(stage);
+    }
+    const onStageScroll = () => {
+      if (followRef.current.programmaticScroll) {
+        followRef.current.programmaticScroll = false;
+        return;
+      }
+      followRef.current.userScroll = true;
+    };
+    stage?.addEventListener("scroll", onStageScroll, { passive: true });
+    const mutationObserver = new MutationObserver((records) => {
+      const relevant = records.some((record) =>
+        [...record.addedNodes, ...record.removedNodes].some(
+          (node) =>
+            !(
+              node instanceof HTMLElement &&
+              node.classList.contains(STAFF_BAR_CLASS)
+            ),
+        ),
+      );
+      if (relevant) {
+        schedule();
+      }
+    });
+    mutationObserver.observe(container, { childList: true, subtree: true });
 
     return () => {
       cancelAnimationFrame(frame);
       resizeObserver.disconnect();
       mutationObserver.disconnect();
+      stage?.removeEventListener("scroll", onStageScroll);
     };
   }, [musicXml, fileName]);
 
@@ -200,6 +271,8 @@ function applyPlaybackHighlight(
   score: LoadedScore,
   currentTime: number,
   highlight: HighlightState,
+  container: HTMLElement | null,
+  follow: FollowState,
 ) {
   const cursor = osmd.cursor;
   osmd.cursor.CursorOptions = {
@@ -228,10 +301,260 @@ function applyPlaybackHighlight(
   }
 
   paintStaffBars(osmd, highlight);
-  cursor.cursorElement?.scrollIntoView({
-    block: "nearest",
-    inline: "nearest",
+  scrollCurrentSystemIntoView(osmd, container, follow);
+}
+
+const FIT_PADDING = 8;
+const MIN_SCORE_ZOOM = 0.28;
+const MAX_SCORE_ZOOM = 1;
+const TITLE_MIN_STAGE_HEIGHT = 240;
+
+function fitScoreZoom(
+  osmd: import("opensheetmusicdisplay").OpenSheetMusicDisplay,
+  container: HTMLElement,
+  fittingRef: { current: boolean },
+  titleDrawnRef: { current: boolean },
+) {
+  const stage = container.closest(".stage");
+  if (!(stage instanceof HTMLElement) || fittingRef.current) {
+    return;
+  }
+
+  const available = stage.clientHeight - FIT_PADDING * 2;
+  if (available < 48) {
+    return;
+  }
+
+  const shouldDrawTitle = stage.clientHeight >= TITLE_MIN_STAGE_HEIGHT;
+  const titleChanged = shouldDrawTitle !== titleDrawnRef.current;
+  const currentZoom = osmd.Zoom || 1;
+  const maxHeight = maxSystemHeight(osmd, container);
+  if (maxHeight <= 0 && !titleChanged) {
+    return;
+  }
+
+  const heightAtUnitZoom = maxHeight > 0 ? maxHeight / currentZoom : 0;
+  const targetZoom =
+    heightAtUnitZoom > 0
+      ? Math.min(
+          MAX_SCORE_ZOOM,
+          Math.max(MIN_SCORE_ZOOM, available / heightAtUnitZoom),
+        )
+      : currentZoom;
+  const roundedZoom = Math.round(targetZoom * 100) / 100;
+  const zoomChanged = Math.abs(roundedZoom - currentZoom) >= 0.02;
+  if (!titleChanged && !zoomChanged) {
+    return;
+  }
+
+  fittingRef.current = true;
+  try {
+    if (titleChanged) {
+      osmd.setOptions({ drawTitle: shouldDrawTitle });
+      titleDrawnRef.current = shouldDrawTitle;
+    }
+    if (zoomChanged) {
+      osmd.Zoom = roundedZoom;
+    }
+    osmd.render();
+  } finally {
+    fittingRef.current = false;
+  }
+}
+
+function scrollCurrentSystemIntoView(
+  osmd: import("opensheetmusicdisplay").OpenSheetMusicDisplay,
+  container: HTMLElement | null,
+  follow: FollowState,
+) {
+  const stage = container?.closest(".stage");
+  if (!(stage instanceof HTMLElement)) {
+    return;
+  }
+
+  const measureIndex = Math.max(osmd.cursor.Iterator.CurrentMeasureIndex, 0);
+  const system = osmd.GraphicSheet.MeasureList[measureIndex]?.find(
+    (measure) => measure,
+  )?.ParentMusicSystem;
+  if (follow.followedSystem !== system) {
+    follow.followedSystem = system;
+    follow.userScroll = false;
+  }
+  if (follow.userScroll) {
+    return;
+  }
+
+  const box = systemClientBox(osmd, measureIndex, container);
+  if (!box) {
+    return;
+  }
+
+  const stageBox = stage.getBoundingClientRect();
+  const viewOrigin = stageBox.top + stage.clientTop;
+  const systemTop = box.top - viewOrigin + stage.scrollTop;
+  const systemBottom = box.bottom - viewOrigin + stage.scrollTop;
+  const viewTop = viewOrigin + FIT_PADDING;
+  const viewBottom = viewOrigin + stage.clientHeight - FIT_PADDING;
+  if (box.top >= viewTop && box.bottom <= viewBottom) {
+    return;
+  }
+
+  if (box.height + FIT_PADDING * 2 <= stage.clientHeight) {
+    let nextTop = systemTop - FIT_PADDING;
+    if (systemBottom + FIT_PADDING > nextTop + stage.clientHeight) {
+      nextTop = systemBottom + FIT_PADDING - stage.clientHeight;
+    }
+    setStageScrollTop(stage, Math.max(0, nextTop), follow);
+    return;
+  }
+
+  setStageScrollTop(stage, Math.max(0, systemTop - FIT_PADDING), follow);
+}
+
+function setStageScrollTop(
+  stage: HTMLElement,
+  nextTop: number,
+  follow: FollowState,
+) {
+  if (Math.abs(stage.scrollTop - nextTop) < 1) {
+    return;
+  }
+  follow.programmaticScroll = true;
+  stage.scrollTop = nextTop;
+  requestAnimationFrame(() => {
+    follow.programmaticScroll = false;
   });
+}
+
+function maxSystemHeight(
+  osmd: import("opensheetmusicdisplay").OpenSheetMusicDisplay,
+  container: HTMLElement | null,
+): number {
+  const seen = new Set<unknown>();
+  let maxHeight = 0;
+  const measureList = osmd.GraphicSheet.MeasureList;
+  for (let measureIndex = 0; measureIndex < measureList.length; measureIndex += 1) {
+    const system = measureList[measureIndex]?.find((measure) => measure)
+      ?.ParentMusicSystem;
+    if (!system || seen.has(system)) {
+      continue;
+    }
+    seen.add(system);
+    const box = systemClientBox(osmd, measureIndex, container);
+    if (box) {
+      maxHeight = Math.max(maxHeight, box.height);
+    }
+  }
+  return maxHeight;
+}
+
+function systemClientBox(
+  osmd: import("opensheetmusicdisplay").OpenSheetMusicDisplay,
+  measureIndex: number,
+  container: HTMLElement | null,
+): { top: number; bottom: number; height: number } | null {
+  const measureList = osmd.GraphicSheet.MeasureList;
+  const system = measureList[measureIndex]?.find((measure) => measure)
+    ?.ParentMusicSystem;
+  if (!system) {
+    return null;
+  }
+
+  const systems = uniqueSystems(measureList);
+  const systemIndex = systems.indexOf(system);
+  const raw = rawSystemBox(measureList, system);
+  if (!raw) {
+    return null;
+  }
+
+  let top = raw.top;
+  let bottom = raw.bottom;
+  const previous = systemIndex > 0 ? rawSystemBox(measureList, systems[systemIndex - 1]) : null;
+  const next =
+    systemIndex >= 0 && systemIndex < systems.length - 1
+      ? rawSystemBox(measureList, systems[systemIndex + 1])
+      : null;
+  const bandTop = previous ? (previous.bottom + raw.top) / 2 : Number.NEGATIVE_INFINITY;
+  const bandBottom = next ? (raw.bottom + next.top) / 2 : Number.POSITIVE_INFINITY;
+
+  const page = container?.querySelector("svg") ?? document;
+  for (const element of page.querySelectorAll("text, tspan, .vf-lyric, .vf-stavetempo")) {
+    const extra = element.getBoundingClientRect();
+    if (extra.height <= 0 && extra.width <= 0) {
+      continue;
+    }
+    const center = (extra.top + extra.bottom) / 2;
+    if (center >= bandTop && center <= bandBottom) {
+      top = Math.min(top, extra.top);
+      bottom = Math.max(bottom, extra.bottom);
+    }
+  }
+
+  const cursor = osmd.cursor.cursorElement;
+  if (cursor) {
+    const cursorBox = cursor.getBoundingClientRect();
+    const cursorCenter = (cursorBox.top + cursorBox.bottom) / 2;
+    if (cursorCenter >= raw.top && cursorCenter <= raw.bottom) {
+      top = Math.min(top, cursorBox.top);
+      bottom = Math.max(bottom, cursorBox.bottom);
+    }
+  }
+
+  top -= 2;
+  bottom += 2;
+  return { top, bottom, height: bottom - top };
+}
+
+type MeasureList =
+  import("opensheetmusicdisplay").OpenSheetMusicDisplay["GraphicSheet"]["MeasureList"];
+type MusicSystem = NonNullable<MeasureList[number][number]>["ParentMusicSystem"];
+
+function uniqueSystems(measureList: MeasureList) {
+  const systems: MusicSystem[] = [];
+  for (const row of measureList) {
+    const system = row?.find((measure) => measure)?.ParentMusicSystem;
+    if (system && systems[systems.length - 1] !== system) {
+      systems.push(system);
+    }
+  }
+  return systems;
+}
+
+function rawSystemBox(
+  measureList: MeasureList,
+  system: MusicSystem,
+): { top: number; bottom: number } | null {
+  let top = Number.POSITIVE_INFINITY;
+  let bottom = Number.NEGATIVE_INFINITY;
+  for (let index = 0; index < measureList.length; index += 1) {
+    const row = measureList[index];
+    if (!row?.some((measure) => measure?.ParentMusicSystem === system)) {
+      continue;
+    }
+    for (let staffIndex = 0; staffIndex < row.length; staffIndex += 1) {
+      const measure = row[staffIndex];
+      const element =
+        measure?.getSVGGElement() ??
+        document.getElementById(
+          `osmd-m${index}-${measure?.ParentStaff?.idInMusicSheet ?? staffIndex}`,
+        );
+      if (!element) {
+        continue;
+      }
+      const box = element.getBoundingClientRect();
+      if (box.height <= 0 && box.width <= 0) {
+        continue;
+      }
+      top = Math.min(top, box.top);
+      bottom = Math.max(bottom, box.bottom);
+    }
+  }
+
+  if (!Number.isFinite(top) || !Number.isFinite(bottom) || bottom <= top) {
+    return null;
+  }
+
+  return { top, bottom };
 }
 
 function paintStaffBars(

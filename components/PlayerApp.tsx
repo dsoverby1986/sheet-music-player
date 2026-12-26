@@ -50,10 +50,44 @@ const MIDI_EXTENSIONS = [".mid", ".midi"];
 const PDF_EXTENSIONS = [".pdf"];
 const FILE_ACCEPT =
   ".musicxml,.xml,.mxl,.mid,.midi,.pdf,application/vnd.recordare.musicxml,audio/midi,application/pdf";
+const COMPACT_QUERY = "(max-width: 700px), (max-height: 500px)";
+const PORTRAIT_OK_KEY = "sheet-music-player.portraitOk";
+const portraitOkListeners = new Set<() => void>();
+let portraitOkMemory = false;
 
 function extensionOf(name: string): string {
   const index = name.lastIndexOf(".");
   return index >= 0 ? name.slice(index).toLowerCase() : "";
+}
+
+function subscribePortraitOk(onStoreChange: () => void) {
+  portraitOkListeners.add(onStoreChange);
+  return () => {
+    portraitOkListeners.delete(onStoreChange);
+  };
+}
+
+function getPortraitOk() {
+  if (portraitOkMemory) {
+    return true;
+  }
+  try {
+    return sessionStorage.getItem(PORTRAIT_OK_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function allowPortraitUse() {
+  portraitOkMemory = true;
+  try {
+    sessionStorage.setItem(PORTRAIT_OK_KEY, "1");
+  } catch {
+    // The in-memory choice is enough for this visit.
+  }
+  for (const listener of portraitOkListeners) {
+    listener();
+  }
 }
 
 export default function PlayerApp() {
@@ -83,6 +117,28 @@ export default function PlayerApp() {
   const [loopStart, setLoopStart] = useState<number | null>(null);
   const [loopEnd, setLoopEnd] = useState<number | null>(null);
   const [countingIn, setCountingIn] = useState(false);
+  const [practiceOpen, setPracticeOpen] = useState(false);
+  const compact = useSyncExternalStore(
+    (onStoreChange) => {
+      const media = window.matchMedia(COMPACT_QUERY);
+      const onChange = () => {
+        if (!media.matches) {
+          setPracticeOpen(false);
+        }
+        onStoreChange();
+      };
+      media.addEventListener("change", onChange);
+      return () => media.removeEventListener("change", onChange);
+    },
+    () => window.matchMedia(COMPACT_QUERY).matches,
+    () => false,
+  );
+  const portraitOk = useSyncExternalStore(
+    subscribePortraitOk,
+    getPortraitOk,
+    () => false,
+  );
+  const practiceSheetOpen = compact && practiceOpen;
 
   const playerRef = useRef(new PianoAudioPlayer());
   const playingRef = useRef(false);
@@ -553,17 +609,18 @@ export default function PlayerApp() {
   }, [seek]);
 
   useEffect(() => {
-    if (!menuOpen) {
+    if (!menuOpen && !practiceSheetOpen) {
       return;
     }
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         setMenuOpen(false);
+        setPracticeOpen(false);
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [menuOpen]);
+  }, [menuOpen, practiceSheetOpen]);
 
   const onScoreReady = useCallback((loaded: LoadedScore) => {
     setScore(loaded);
@@ -582,9 +639,102 @@ export default function PlayerApp() {
     !settings.sameStaffHighlight && score?.staves && score.staves.length > 0,
   );
 
+  const stepBy = (direction: 1 | -1) => {
+    const scoreNow = scoreRef.current;
+    if (!scoreNow) {
+      return;
+    }
+    seek(stepEventTime(scoreNow.notes, timeRef.current, direction), true);
+  };
+
+  const togglePlayback = () => {
+    if (playing) {
+      pause();
+    } else {
+      void playFrom(
+        timeRef.current >= (score?.duration ?? 0) ? 0 : timeRef.current,
+      );
+    }
+  };
+
+  const markLoopStart = () => {
+    const start = timeRef.current;
+    loopStartRef.current = start;
+    setLoopStart(start);
+    if (loopEnd !== null && start >= loopEnd) {
+      loopEndRef.current = null;
+      setLoopEnd(null);
+    }
+    rescheduleIfPlaying();
+  };
+
+  const markLoopEnd = () => {
+    const end = timeRef.current;
+    loopEndRef.current = end;
+    setLoopEnd(end);
+    if (loopStart !== null && end <= loopStart) {
+      loopStartRef.current = null;
+      setLoopStart(null);
+    }
+    loopEnabledRef.current = true;
+    setLoopEnabled(true);
+    rescheduleIfPlaying();
+  };
+
+  const clearLoop = () => {
+    loopEnabledRef.current = false;
+    loopStartRef.current = null;
+    loopEndRef.current = null;
+    setLoopEnabled(false);
+    setLoopStart(null);
+    setLoopEnd(null);
+    rescheduleIfPlaying();
+  };
+
+  const setVocalEnabled = (checked: boolean) => {
+    setIncludeVocal(checked);
+    includeVocalRef.current = checked;
+    if (score) {
+      setStatus(scoreStatus(score, checked));
+    }
+    if (playingRef.current) {
+      void playFrom(timeRef.current, { skipCountIn: true });
+    }
+  };
+
+  const allowPortrait = () => {
+    allowPortraitUse();
+  };
+
+  const practiceControlProps = {
+    score,
+    speed,
+    volume: settings.volume,
+    countIn: settings.countIn,
+    includeVocal,
+    loopEnabled,
+    loopStart,
+    loopEnd,
+    keyboardOpen,
+    onSpeedChange: setSpeed,
+    onVolumeChange: (volume: number) => updateSettings({ volume }),
+    onCountInChange: (countIn: boolean) => updateSettings({ countIn }),
+    onVocalChange: setVocalEnabled,
+    onReset: () => seek(0, true),
+    onLoopStart: markLoopStart,
+    onLoopEnd: markLoopEnd,
+    onLoopEnabledChange: (enabled: boolean) => {
+      loopEnabledRef.current = enabled;
+      setLoopEnabled(enabled);
+      rescheduleIfPlaying();
+    },
+    onClearLoop: clearLoop,
+    onKeyboardOpenChange: setKeyboardOpen,
+  };
+
   return (
     <div
-      className="app"
+      className={`app${compact ? " compact" : ""}${portraitOk ? " portrait-ok" : ""}`}
       style={
         {
           "--highlight": settings.rightHandColor,
@@ -592,6 +742,19 @@ export default function PlayerApp() {
         } as CSSProperties
       }
     >
+      <div className="rotate-prompt" role="dialog" aria-labelledby="rotate-title">
+        <div className="rotate-card">
+          <p className="eyebrow">Best on a phone</p>
+          <h2 id="rotate-title">Turn your phone sideways</h2>
+          <p>
+            Landscape gives the sheet music and piano keyboard enough width to
+            practice from. You can continue in portrait if you prefer.
+          </p>
+          <button type="button" className="primary" onClick={allowPortrait}>
+            Continue in portrait
+          </button>
+        </div>
+      </div>
       <header className="toolbar">
         <button
           type="button"
@@ -647,9 +810,10 @@ export default function PlayerApp() {
         </div>
         <p className="lede">
           Load MusicXML or a PDF of printed sheet music to see engraved
-          notation, or MIDI to play from a piano roll. Pause or click the score
-          to inspect the keys that are down, then use the left and right arrow
-          keys to step through the music.
+          notation, or MIDI to play from a piano roll. Pause or tap the score
+          to inspect the keys that are down, then step with the previous and
+          next buttons or the arrow keys. On a phone, landscape gives the score
+          and keyboard the most room.
         </p>
         <label className="file-button">
           Open file
@@ -825,28 +989,43 @@ export default function PlayerApp() {
       <section className="transport">
         <button
           type="button"
-          className="primary"
+          className="primary play-toggle"
           disabled={!score}
-          onClick={() => {
-            if (playing) {
-              pause();
-            } else {
-              void playFrom(
-                timeRef.current >= (score?.duration ?? 0) ? 0 : timeRef.current,
-              );
-            }
-          }}
+          onClick={togglePlayback}
         >
           {playing ? "Pause" : "Play"}
         </button>
-        <button type="button" disabled={!score} onClick={() => seek(0, true)}>
+        <button
+          type="button"
+          className="reset-button"
+          disabled={!score}
+          onClick={() => seek(0, true)}
+        >
           Reset
         </button>
+        <div className="step-buttons">
+          <button
+            type="button"
+            disabled={!score}
+            aria-label="Previous note"
+            onClick={() => stepBy(-1)}
+          >
+            Prev
+          </button>
+          <button
+            type="button"
+            disabled={!score}
+            aria-label="Next note"
+            onClick={() => stepBy(1)}
+          >
+            Next
+          </button>
+        </div>
         <div className="time-readout">
           {countingIn ? "Count-in · " : ""}
           {formatTime(currentTime)} / {formatTime(score?.duration ?? 0)}
         </div>
-        <label className="speed">
+        <label className="speed desktop-speed">
           Speed {speed.toFixed(2)}×
           <input
             type="range"
@@ -858,117 +1037,26 @@ export default function PlayerApp() {
           />
         </label>
         {score?.vocalNotes && score.vocalNotes.length > 0 ? (
-          <label className="vocal-toggle">
+          <label className="vocal-toggle desktop-vocal">
             <input
               type="checkbox"
               checked={includeVocal}
-              onChange={(event) => {
-                const checked = event.target.checked;
-                setIncludeVocal(checked);
-                includeVocalRef.current = checked;
-                if (score) {
-                  setStatus(scoreStatus(score, checked));
-                }
-                if (playingRef.current) {
-                  void playFrom(timeRef.current, { skipCountIn: true });
-                }
-              }}
+              onChange={(event) => setVocalEnabled(event.target.checked)}
             />
             Vocal melody
           </label>
         ) : null}
-        <div className="practice-row">
-          <label className="speed">
-            Volume {Math.round(settings.volume * 100)}
-            <input
-              type="range"
-              min={0}
-              max={1}
-              step={0.01}
-              value={settings.volume}
-              onChange={(event) =>
-                updateSettings({ volume: Number(event.target.value) })
-              }
-            />
-          </label>
-          <label className="vocal-toggle">
-            <input
-              type="checkbox"
-              checked={settings.countIn}
-              onChange={(event) =>
-                updateSettings({ countIn: event.target.checked })
-              }
-            />
-            Count-in
-          </label>
-          <button
-            type="button"
-            disabled={!score}
-            onClick={() => {
-              const start = timeRef.current;
-              loopStartRef.current = start;
-              setLoopStart(start);
-              if (loopEnd !== null && start >= loopEnd) {
-                loopEndRef.current = null;
-                setLoopEnd(null);
-              }
-              rescheduleIfPlaying();
-            }}
-          >
-            Loop start
-          </button>
-          <button
-            type="button"
-            disabled={!score}
-            onClick={() => {
-              const end = timeRef.current;
-              loopEndRef.current = end;
-              setLoopEnd(end);
-              if (loopStart !== null && end <= loopStart) {
-                loopStartRef.current = null;
-                setLoopStart(null);
-              }
-              loopEnabledRef.current = true;
-              setLoopEnabled(true);
-              rescheduleIfPlaying();
-            }}
-          >
-            Loop end
-          </button>
-          <label className="vocal-toggle">
-            <input
-              type="checkbox"
-              checked={loopEnabled}
-              disabled={!score || loopStart === null || loopEnd === null}
-              onChange={(event) => {
-                loopEnabledRef.current = event.target.checked;
-                setLoopEnabled(event.target.checked);
-                rescheduleIfPlaying();
-              }}
-            />
-            Loop
-          </label>
-          <button
-            type="button"
-            disabled={loopStart === null && loopEnd === null && !loopEnabled}
-            onClick={() => {
-              loopEnabledRef.current = false;
-              loopStartRef.current = null;
-              loopEndRef.current = null;
-              setLoopEnabled(false);
-              setLoopStart(null);
-              setLoopEnd(null);
-              rescheduleIfPlaying();
-            }}
-          >
-            Clear loop
-          </button>
-          {loopStart !== null || loopEnd !== null ? (
-            <span className="loop-readout">
-              {loopStart !== null ? formatTime(loopStart) : "start"}–
-              {loopEnd !== null ? formatTime(loopEnd) : "end"}
-            </span>
-          ) : null}
+        <button
+          type="button"
+          className="practice-toggle"
+          aria-expanded={practiceSheetOpen}
+          aria-controls="practice-sheet"
+          onClick={() => setPracticeOpen(true)}
+        >
+          More
+        </button>
+        <div className="practice-row desktop-practice">
+          <PracticeControls {...practiceControlProps} variant="desktop" />
         </div>
         <input
           className="scrubber"
@@ -978,6 +1066,7 @@ export default function PlayerApp() {
           step={0.01}
           value={currentTime}
           disabled={!score}
+          aria-label="Playback position"
           onChange={(event) => seek(Number(event.target.value), true)}
         />
       </section>
@@ -1026,11 +1115,42 @@ export default function PlayerApp() {
 
         {!pendingXml && !score ? (
           <div className="empty-score">
-            Open the menu to load MusicXML, MIDI, or a PDF of printed sheet
-            music, or drop a score here.
+            <span className="empty-score-desktop">
+              Open the menu to load MusicXML, MIDI, or a PDF of printed sheet
+              music, or drop a score here.
+            </span>
+            <span className="empty-score-compact">
+              Open the menu to load a score, or try a sample.
+            </span>
           </div>
         ) : null}
       </section>
+
+      {practiceSheetOpen ? (
+        <button
+          type="button"
+          className="practice-backdrop"
+          aria-label="Close practice controls"
+          onClick={() => setPracticeOpen(false)}
+        />
+      ) : null}
+
+      <aside
+        id="practice-sheet"
+        className={`practice-sheet${practiceSheetOpen ? " open" : ""}`}
+        aria-hidden={!practiceSheetOpen}
+        inert={!practiceSheetOpen}
+      >
+        <div className="practice-sheet-header">
+          <h2>Practice</h2>
+          <button type="button" onClick={() => setPracticeOpen(false)}>
+            Close
+          </button>
+        </div>
+        <div className="practice-sheet-body">
+          <PracticeControls {...practiceControlProps} variant="sheet" />
+        </div>
+      </aside>
 
       <section className={`keys-dock${keyboardOpen ? "" : " collapsed"}`}>
         <div className="keys-header">
@@ -1083,6 +1203,146 @@ export default function PlayerApp() {
         ) : null}
       </section>
     </div>
+  );
+}
+
+function PracticeControls({
+  score,
+  speed,
+  volume,
+  countIn,
+  includeVocal,
+  loopEnabled,
+  loopStart,
+  loopEnd,
+  keyboardOpen,
+  variant,
+  onSpeedChange,
+  onVolumeChange,
+  onCountInChange,
+  onVocalChange,
+  onReset,
+  onLoopStart,
+  onLoopEnd,
+  onLoopEnabledChange,
+  onClearLoop,
+  onKeyboardOpenChange,
+}: {
+  score: LoadedScore | null;
+  speed: number;
+  volume: number;
+  countIn: boolean;
+  includeVocal: boolean;
+  loopEnabled: boolean;
+  loopStart: number | null;
+  loopEnd: number | null;
+  keyboardOpen: boolean;
+  variant: "desktop" | "sheet";
+  onSpeedChange: (speed: number) => void;
+  onVolumeChange: (volume: number) => void;
+  onCountInChange: (countIn: boolean) => void;
+  onVocalChange: (includeVocal: boolean) => void;
+  onReset: () => void;
+  onLoopStart: () => void;
+  onLoopEnd: () => void;
+  onLoopEnabledChange: (enabled: boolean) => void;
+  onClearLoop: () => void;
+  onKeyboardOpenChange: (open: boolean) => void;
+}) {
+  const sheet = variant === "sheet";
+
+  return (
+    <>
+      {sheet ? (
+        <label className="speed sheet-speed">
+          Speed {speed.toFixed(2)}×
+          <input
+            type="range"
+            min={0.25}
+            max={2}
+            step={0.05}
+            value={speed}
+            onChange={(event) => onSpeedChange(Number(event.target.value))}
+          />
+        </label>
+      ) : null}
+      <label className="speed">
+        Volume {Math.round(volume * 100)}
+        <input
+          type="range"
+          min={0}
+          max={1}
+          step={0.01}
+          value={volume}
+          onChange={(event) => onVolumeChange(Number(event.target.value))}
+        />
+      </label>
+      <label className="vocal-toggle">
+        <input
+          type="checkbox"
+          checked={countIn}
+          onChange={(event) => onCountInChange(event.target.checked)}
+        />
+        Count-in
+      </label>
+      {sheet && score?.vocalNotes && score.vocalNotes.length > 0 ? (
+        <label className="vocal-toggle sheet-vocal">
+          <input
+            type="checkbox"
+            checked={includeVocal}
+            onChange={(event) => onVocalChange(event.target.checked)}
+          />
+          Vocal melody
+        </label>
+      ) : null}
+      {sheet ? (
+        <button
+          type="button"
+          className="sheet-reset"
+          disabled={!score}
+          onClick={onReset}
+        >
+          Reset
+        </button>
+      ) : null}
+      {sheet ? (
+        <button
+          type="button"
+          className="sheet-keyboard-toggle"
+          onClick={() => onKeyboardOpenChange(!keyboardOpen)}
+        >
+          {keyboardOpen ? "Hide keyboard" : "Show keyboard"}
+        </button>
+      ) : null}
+      <button type="button" disabled={!score} onClick={onLoopStart}>
+        Loop start
+      </button>
+      <button type="button" disabled={!score} onClick={onLoopEnd}>
+        Loop end
+      </button>
+      <label className="vocal-toggle">
+        <input
+          type="checkbox"
+          checked={loopEnabled}
+          disabled={!score || loopStart === null || loopEnd === null}
+          onChange={(event) => onLoopEnabledChange(event.target.checked)}
+        />
+        Loop
+      </label>
+      <button
+        type="button"
+        disabled={loopStart === null && loopEnd === null && !loopEnabled}
+        onClick={onClearLoop}
+      >
+        Clear loop
+      </button>
+      {loopStart !== null || loopEnd !== null ? (
+        <span className="loop-readout">
+          {loopStart !== null ? formatTime(loopStart) : "start"}–
+          {loopEnd !== null ? formatTime(loopEnd) : "end"}
+        </span>
+      ) : null}
+    </>
   );
 }
 
