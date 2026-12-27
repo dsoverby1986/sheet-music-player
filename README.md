@@ -10,9 +10,18 @@ These formats solve different jobs:
 
 - **MusicXML** describes the written score: staves, clefs, measures, and note spelling. That is what the app engraves on screen. Playback and key highlighting are derived from that notation.
 - **MIDI** describes a performance: which keys go down, when, and how hard. It is enough for playback and the keyboard, but it does not contain staff notation. MIDI files therefore appear as a clickable piano roll.
-- **PDF** is converted to MusicXML in the browser, then played like any other score. A PDF exported from notation software is read from its engraved glyphs and staff lines. A scan or photo is read with optical music recognition, which works best on clean printed notation. Handwriting, photos, and dense scans are less reliable, and the converted file can contain reading mistakes.
+- **PDF** is converted to MusicXML in the browser, then played like any other score. A PDF exported from notation software is read from its engraved glyphs and staff lines. A scan or photo is read with optical music recognition, which works best on clean printed notation. Conversion can miss notes, rhythms, or lyrics, so check the result against the original page. Handwriting, photos, and dense scans are less reliable.
 
-If you have MusicXML, that is still the better source. MuseScore and similar editors can export MusicXML or MIDI.
+If you have MusicXML, that is still the better source. MuseScore, Finale, Sibelius, Dorico, and similar editors can export MusicXML or MIDI.
+
+Useful places to look for files:
+
+- [MuseScore.com](https://musescore.com): MusicXML and MIDI. Public-domain scores can be downloaded with a free account.
+- [OpenScore](https://fourscoreandmore.org/openscore/): public-domain MusicXML for songs and string quartets, with no account required.
+- [Hymnary.org](https://hymnary.org): hymn tunes with MusicXML and MIDI.
+- [Mutopia Project](https://www.mutopiaproject.org): public-domain MIDI files.
+- [Classical Piano MIDI Page](http://piano-midi.de): classical piano MIDI.
+- [IMSLP](https://imslp.org): public-domain scores. Most files are PDFs; some works also include MusicXML or MIDI.
 
 The repository includes two small samples: `public/samples/ode-to-joy.musicxml` and `public/samples/c-major-scale.mid`. Piano playback uses the Salamander MP3 roots in `public/piano/`.
 

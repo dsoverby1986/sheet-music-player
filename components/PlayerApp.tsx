@@ -106,6 +106,7 @@ export default function PlayerApp() {
     "Load a MusicXML, MIDI, or PDF file to begin.",
   );
   const [converting, setConverting] = useState(false);
+  const [convertedFromPdf, setConvertedFromPdf] = useState(false);
   const [includeVocal, setIncludeVocal] = useState(false);
   const [struckMidi, setStruckMidi] = useState<number[]>([]);
   const settings = useSyncExternalStore(
@@ -479,6 +480,7 @@ export default function PlayerApp() {
         return;
       }
       setError(null);
+      setConvertedFromPdf(false);
       pause();
       clearRestrikeTimers();
       setRestruckMidi([]);
@@ -523,6 +525,7 @@ export default function PlayerApp() {
             setStatus(progress.message);
           });
           const xmlName = file.name.replace(/\.pdf$/i, ".musicxml");
+          setConvertedFromPdf(true);
           setPendingXml({ musicXml, fileName: xmlName });
           setStatus(`Rendering ${xmlName}…`);
           setMenuOpen(false);
@@ -625,13 +628,18 @@ export default function PlayerApp() {
   const onScoreReady = useCallback((loaded: LoadedScore) => {
     setScore(loaded);
     setIncludeVocal(false);
-    setStatus(scoreStatus(loaded, false));
+    setStatus(
+      convertedFromPdf
+        ? `${scoreStatus(loaded, false)} · converted from PDF, check for mistakes`
+        : scoreStatus(loaded, false),
+    );
     setMenuOpen(false);
-  }, []);
+  }, [convertedFromPdf]);
 
   const onScoreError = useCallback((message: string) => {
     setError(message);
     setPendingXml(null);
+    setConvertedFromPdf(false);
     setStatus("Load a MusicXML or MIDI file to begin.");
   }, []);
 
@@ -809,11 +817,12 @@ export default function PlayerApp() {
           </button>
         </div>
         <p className="lede">
-          Load MusicXML or a PDF of printed sheet music to see engraved
-          notation, or MIDI to play from a piano roll. Pause or tap the score
-          to inspect the keys that are down, then step with the previous and
-          next buttons or the arrow keys. On a phone, landscape gives the score
-          and keyboard the most room.
+          MusicXML is the most accurate way to load a score. MIDI plays from a
+          piano roll. A PDF is converted in this browser and can miss notes,
+          rhythms, or lyrics. Pause or tap the score to inspect the keys that
+          are down, then step with the previous and next buttons or the arrow
+          keys. On a phone, landscape gives the score and keyboard the most
+          room.
         </p>
         <label className="file-button">
           Open file
@@ -854,12 +863,79 @@ export default function PlayerApp() {
         <p className="status">{status}</p>
         {converting ? (
           <p className="hint">
-            PDF conversion runs in this browser. Engraved notation PDFs load
-            about 35 MB of conversion tools. Scanned pages then download about
-            190 MB of recognition models. Later files reuse those downloads.
+            PDF conversion runs in this browser and can produce an inaccurate
+            score. Engraved notation PDFs load about 35 MB of conversion tools.
+            Scanned pages then download about 190 MB of recognition models.
+            Later files reuse those downloads.
           </p>
         ) : null}
         {error ? <p className="error">{error}</p> : null}
+        <section className="file-help" aria-labelledby="file-help-heading">
+          <h2 id="file-help-heading">About PDF files</h2>
+          <p>
+            A PDF, scan, or photo of sheet music is rebuilt as MusicXML, and
+            that conversion can be wrong. Check the result against the original
+            page. MusicXML is the reliable choice when you can get it.
+          </p>
+          <h3>Where to find MusicXML and MIDI</h3>
+          <ul className="source-list">
+            <li>
+              <a
+                href="https://musescore.com"
+                target="_blank"
+                rel="noreferrer"
+              >
+                MuseScore.com
+              </a>
+              : MusicXML and MIDI. Public-domain scores can be downloaded with
+              a free account.
+            </li>
+            <li>
+              <a
+                href="https://fourscoreandmore.org/openscore/"
+                target="_blank"
+                rel="noreferrer"
+              >
+                OpenScore
+              </a>
+              : public-domain MusicXML for songs and string quartets, with no
+              account required.
+            </li>
+            <li>
+              <a href="https://hymnary.org" target="_blank" rel="noreferrer">
+                Hymnary.org
+              </a>
+              : hymn tunes with MusicXML and MIDI.
+            </li>
+            <li>
+              <a
+                href="https://www.mutopiaproject.org"
+                target="_blank"
+                rel="noreferrer"
+              >
+                Mutopia Project
+              </a>
+              : public-domain MIDI files.
+            </li>
+            <li>
+              <a href="http://piano-midi.de" target="_blank" rel="noreferrer">
+                Classical Piano MIDI Page
+              </a>
+              : classical piano MIDI.
+            </li>
+            <li>
+              <a href="https://imslp.org" target="_blank" rel="noreferrer">
+                IMSLP
+              </a>
+              : public-domain scores. Most files are PDFs; some works also
+              include MusicXML or MIDI.
+            </li>
+          </ul>
+          <p>
+            MuseScore, Finale, Sibelius, Dorico, and similar editors can export
+            MusicXML or MIDI from a score you already have.
+          </p>
+        </section>
         <section className="settings" aria-labelledby="settings-heading">
           <h2 id="settings-heading">Settings</h2>
           <div className="setting-group">
@@ -1071,6 +1147,18 @@ export default function PlayerApp() {
         />
       </section>
 
+      {convertedFromPdf && (score || pendingXml) ? (
+        <p className="convert-warning">
+          <span>
+            This score was converted from a PDF and may contain mistakes.
+            MusicXML is more accurate.
+          </span>
+          <button type="button" onClick={() => setConvertedFromPdf(false)}>
+            Dismiss
+          </button>
+        </p>
+      ) : null}
+
       <section
         className="stage"
         onDragOver={(event) => event.preventDefault()}
@@ -1117,7 +1205,8 @@ export default function PlayerApp() {
           <div className="empty-score">
             <span className="empty-score-desktop">
               Open the menu to load MusicXML, MIDI, or a PDF of printed sheet
-              music, or drop a score here.
+              music, or drop a score here. MusicXML is the most accurate
+              source.
             </span>
             <span className="empty-score-compact">
               Open the menu to load a score, or try a sample.
