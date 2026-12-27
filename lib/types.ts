@@ -290,6 +290,39 @@ export function formatTime(seconds: number): string {
   return `${mins}:${secs.toString().padStart(2, "0")}`;
 }
 
+export function formatLoopTime(seconds: number): string {
+  const totalHundredths = Math.round(Math.max(0, seconds) * 100);
+  const mins = Math.floor(totalHundredths / 6000);
+  const remainder = totalHundredths % 6000;
+  const secs = Math.floor(remainder / 100);
+  const hundredths = remainder % 100;
+  return `${mins}:${secs.toString().padStart(2, "0")}.${hundredths
+    .toString()
+    .padStart(2, "0")}`;
+}
+
+export function parseTime(value: string): number | null {
+  const trimmed = value.trim();
+  if (!trimmed) {
+    return null;
+  }
+
+  const clock = /^(\d+):([0-5]?\d)(?:\.(\d+))?$/.exec(trimmed);
+  if (clock) {
+    const minutes = Number(clock[1]);
+    const seconds = Number(clock[2]);
+    const fraction = clock[3] ? Number(`0.${clock[3]}`) : 0;
+    return minutes * 60 + seconds + fraction;
+  }
+
+  if (/^\d+(?:\.\d+)?$/.test(trimmed) || /^\.\d+$/.test(trimmed)) {
+    const seconds = Number(trimmed);
+    return Number.isFinite(seconds) ? seconds : null;
+  }
+
+  return null;
+}
+
 export function secondsFromWhole(
   whole: number,
   tempoMap: TempoPoint[] | undefined,

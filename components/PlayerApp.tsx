@@ -31,10 +31,12 @@ import {
 import {
   activePedalLabels,
   emptyPedalAmounts,
+  formatLoopTime,
   formatTime,
   meterAt,
   nearestSoundingTime,
   notesSoundingAt,
+  parseTime,
   pedalsAt,
   restrikesNear,
   soundingKeysAt,
@@ -699,6 +701,43 @@ export default function PlayerApp() {
     rescheduleIfPlaying();
   };
 
+  const clampLoopTime = (time: number) => {
+    const duration = scoreRef.current?.duration ?? 0;
+    return Math.min(Math.max(time, 0), duration);
+  };
+
+  const setLoopStartTime = (time: number) => {
+    const start = clampLoopTime(time);
+    const end = loopEndRef.current;
+    if (end !== null && start >= end) {
+      return false;
+    }
+    loopStartRef.current = start;
+    setLoopStart(start);
+    if (end !== null) {
+      loopEnabledRef.current = true;
+      setLoopEnabled(true);
+    }
+    rescheduleIfPlaying();
+    return true;
+  };
+
+  const setLoopEndTime = (time: number) => {
+    const end = clampLoopTime(time);
+    const start = loopStartRef.current;
+    if (start !== null && end <= start) {
+      return false;
+    }
+    loopEndRef.current = end;
+    setLoopEnd(end);
+    if (start !== null) {
+      loopEnabledRef.current = true;
+      setLoopEnabled(true);
+    }
+    rescheduleIfPlaying();
+    return true;
+  };
+
   const setVocalEnabled = (checked: boolean) => {
     setIncludeVocal(checked);
     includeVocalRef.current = checked;
@@ -731,6 +770,8 @@ export default function PlayerApp() {
     onReset: () => seek(0, true),
     onLoopStart: markLoopStart,
     onLoopEnd: markLoopEnd,
+    onLoopStartTimeChange: setLoopStartTime,
+    onLoopEndTimeChange: setLoopEndTime,
     onLoopEnabledChange: (enabled: boolean) => {
       loopEnabledRef.current = enabled;
       setLoopEnabled(enabled);
@@ -1316,6 +1357,8 @@ function PracticeControls({
   onReset,
   onLoopStart,
   onLoopEnd,
+  onLoopStartTimeChange,
+  onLoopEndTimeChange,
   onLoopEnabledChange,
   onClearLoop,
   onKeyboardOpenChange,
@@ -1337,6 +1380,8 @@ function PracticeControls({
   onReset: () => void;
   onLoopStart: () => void;
   onLoopEnd: () => void;
+  onLoopStartTimeChange: (time: number) => boolean;
+  onLoopEndTimeChange: (time: number) => boolean;
   onLoopEnabledChange: (enabled: boolean) => void;
   onClearLoop: () => void;
   onKeyboardOpenChange: (open: boolean) => void;
@@ -1429,12 +1474,123 @@ function PracticeControls({
         Clear loop
       </button>
       {loopStart !== null || loopEnd !== null ? (
-        <span className="loop-readout">
-          {loopStart !== null ? formatTime(loopStart) : "start"}–
-          {loopEnd !== null ? formatTime(loopEnd) : "end"}
-        </span>
+        <div className="loop-times">
+          <LoopTimeField
+            label="Start"
+            ariaLabel="Loop start time"
+            value={loopStart}
+            placeholder="start"
+            duration={score?.duration ?? 0}
+            onCommit={onLoopStartTimeChange}
+          />
+          <span className="loop-times-sep" aria-hidden="true">
+            –
+          </span>
+          <LoopTimeField
+            label="End"
+            ariaLabel="Loop end time"
+            value={loopEnd}
+            placeholder="end"
+            duration={score?.duration ?? 0}
+            onCommit={onLoopEndTimeChange}
+          />
+        </div>
       ) : null}
     </>
+  );
+}
+
+function LoopTimeField({
+  label,
+  ariaLabel,
+  value,
+  placeholder,
+  duration,
+  onCommit,
+}: {
+  label: string;
+  ariaLabel: string;
+  value: number | null;
+  placeholder: string;
+  duration: number;
+  onCommit: (time: number) => boolean;
+}) {
+  const formatted = value === null ? "" : formatLoopTime(value);
+  const [draft, setDraft] = useState(formatted);
+  const [focused, setFocused] = useState(false);
+  const [invalid, setInvalid] = useState(false);
+  const skipCommitRef = useRef(false);
+
+  const commit = () => {
+    if (skipCommitRef.current) {
+      skipCommitRef.current = false;
+      setDraft(formatted);
+      setInvalid(false);
+      return;
+    }
+
+    const trimmed = draft.trim();
+    if (trimmed === formatted || (trimmed === "" && value === null)) {
+      setDraft(formatted);
+      setInvalid(false);
+      return;
+    }
+
+    const parsed = parseTime(trimmed);
+    if (parsed === null) {
+      setDraft(formatted);
+      setInvalid(true);
+      return;
+    }
+
+    const accepted = onCommit(Math.min(Math.max(parsed, 0), duration));
+    if (!accepted) {
+      setInvalid(true);
+      setDraft(formatted);
+      return;
+    }
+    setInvalid(false);
+  };
+
+  return (
+    <label className={`loop-time${invalid ? " invalid" : ""}`}>
+      <span>{label}</span>
+      <input
+        type="text"
+        inputMode="decimal"
+        autoComplete="off"
+        spellCheck={false}
+        value={focused ? draft : formatted}
+        placeholder={placeholder}
+        aria-label={ariaLabel}
+        aria-invalid={invalid}
+        title="Minutes:seconds, or seconds. Fractions such as 8.25 are allowed."
+        onFocus={() => {
+          setFocused(true);
+          setDraft(formatted);
+          setInvalid(false);
+        }}
+        onChange={(event) => {
+          setDraft(event.target.value);
+          setInvalid(false);
+        }}
+        onBlur={() => {
+          commit();
+          setFocused(false);
+        }}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") {
+            event.currentTarget.blur();
+          }
+          if (event.key === "Escape") {
+            skipCommitRef.current = true;
+            setDraft(formatted);
+            setInvalid(false);
+            event.currentTarget.blur();
+          }
+        }}
+      />
+    </label>
   );
 }
 

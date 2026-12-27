@@ -272,9 +272,41 @@ button:disabled {
   gap: 0.55rem 0.75rem;
 }
 
-.loop-readout {
+.loop-times {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
+}
+
+.loop-time {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.loop-time span {
+  font-size: 0.82rem;
+  white-space: nowrap;
+}
+
+.loop-time input {
+  width: 5.6rem;
+  padding: 0.28rem 0.45rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.loop-time.invalid input {
+  border-color: var(--danger);
+}
+
+.loop-times-sep {
+  color: var(--muted);
 }
 
 .time-readout {
@@ -951,6 +983,10 @@ button:disabled {
   .practice-sheet input {
     font-size: 16px;
   }
+
+  .loop-time input {
+    min-height: 2.5rem;
+  }
 }
 
 @media (max-width: 700px) and (orientation: portrait) {
@@ -1104,6 +1140,10 @@ button:disabled {
 
   .practice-sheet.open {
     transform: none;
+  }
+
+  .loop-time input {
+    min-height: 2rem;
   }
 
   .side-menu {
